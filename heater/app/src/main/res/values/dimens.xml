@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- One height for every touch control: buttons, switches (tabs, mode) and the slider row. -->
+    <dimen name="control_height">48dp</dimen>
+</resources>

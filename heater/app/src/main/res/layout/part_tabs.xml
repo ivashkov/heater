@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tab bar: Control (status + control) / Graphs. Size and margins come from the <include>. -->
+<RadioGroup xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/tabs"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/control_height"
+    android:background="@drawable/segmented_bg"
+    android:clipToOutline="true"
+    android:divider="@drawable/seg_divider"
+    android:outlineProvider="background"
+    android:showDividers="middle"
+    android:orientation="horizontal">
+
+    <RadioButton
+        android:id="@+id/tabBtnControl"
+        style="@style/SegItem"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:checked="true"
+        android:text="Heater" />
+    <RadioButton
+        android:id="@+id/tabBtnGraphs"
+        style="@style/SegItem"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:text="Graphs" />
+</RadioGroup>

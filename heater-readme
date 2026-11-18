@@ -1,0 +1,20 @@
+I checked the frame builders offline. The board-info and set-data requests come out at 15 bytes each, and the control frame at 11 bytes. The CRC function gives the standard Modbus check value 0x4B37
+for "123456789". I stubbed out bleak for that check, so the BLE connection code has never run.
+
+Install bleak with pip install bleak, then run:
+
+  python3 heater.py scan
+  python3 heater.py info                  # board info + config
+  python3 heater.py status                # one run-state reading
+  python3 heater.py monitor               # poll every 2 s
+  python3 heater.py -p 1234 info          # with a device password
+  python3 heater.py on                    # or: off
+  python3 heater.py -a AA:BB:... status   # skip name scan
+
+- Connecting: with no -a address it scans for the device named "Air Heater". It tries notifications on FFF1 first and falls back to FFF2, the same way the app does.
+- Reassembly: it joins fragmented notifications until the length byte matches the frame size.
+- on / off: it first reads the heater's current run type, set temperature and altitude, then sends the control frame with those values. This avoids overwriting your settings with defaults.
+- Parsing: it decodes the 0x5A, 0x5C, 0x5D and 0xA5 responses using the offsets in heater-protocol.md.
+
+on and off really do start and stop the heater, so first run info and status and check that the values look sensible. If the 0x5A fields come out wrong, the byte offsets or the CRC byte order in the
+protocol doc need correcting. The script won't tell you which.

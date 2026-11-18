@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HEATER CONTROL box (all touch controls). Every control row is exactly @dimen/control_height
+     tall; spacing is only between rows. Size and margins of the box come from the <include>. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/controlGroup"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/group_bg"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="HEATER CONTROL"
+        android:textColor="#757575"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <!-- Turn on / Turn off (only the one that fits the heater state is visible) -->
+    <LinearLayout
+        android:id="@+id/rowOnOff"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/control_height"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/on"
+            style="@style/ActionGo"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="2dp"
+            android:layout_marginRight="2dp"
+            android:layout_weight="1"
+            android:text="Turn on" />
+        <Button
+            android:id="@+id/off"
+            style="@style/ActionStop"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="2dp"
+            android:layout_marginRight="2dp"
+            android:layout_weight="1"
+            android:text="Turn off" />
+    </LinearLayout>
+
+    <!-- Mode switch -->
+    <RadioGroup
+        android:id="@+id/mode"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/control_height"
+        android:layout_marginLeft="2dp"
+        android:layout_marginRight="2dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/segmented_bg"
+        android:clipToOutline="true"
+        android:divider="@drawable/seg_divider"
+        android:outlineProvider="background"
+        android:showDividers="middle"
+        android:orientation="horizontal">
+
+        <RadioButton
+            android:id="@+id/modeManual"
+            style="@style/SegItem"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:checked="true"
+            android:text="Manual" />
+        <RadioButton
+            android:id="@+id/modeAuto"
+            style="@style/SegItem"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:text="Auto" />
+    </RadioGroup>
+
+    <TextView
+        android:id="@+id/valueText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:autoSizeMaxTextSize="18sp"
+        android:autoSizeMinTextSize="9sp"
+        android:autoSizeStepGranularity="1sp"
+        android:autoSizeTextType="uniform"
+        android:gravity="center"
+        android:minHeight="28dp"
+        android:paddingTop="6dp"
+        android:text="Level 5 (value 20)"
+        android:textStyle="bold" />
+
+    <!-- Level / target stepper: - slider + -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/control_height"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/minus"
+            style="@style/ControlButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="2dp"
+            android:layout_marginRight="2dp"
+            android:layout_weight="1"
+            android:text="−" />
+
+        <SeekBar
+            android:id="@+id/valueSeek"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="3"
+            android:max="9"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:progress="4"
+            android:thumb="@drawable/seek_thumb" />
+
+        <Button
+            android:id="@+id/plus"
+            style="@style/ControlButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="2dp"
+            android:layout_marginRight="2dp"
+            android:layout_weight="1"
+            android:text="+" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/apply"
+        style="@style/ActionPrimary"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/control_height"
+        android:layout_marginLeft="2dp"
+        android:layout_marginRight="2dp"
+        android:layout_marginTop="6dp"
+        android:text="Apply mode / value" />
+</LinearLayout>
