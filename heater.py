@@ -13,7 +13,9 @@ Usage:
     heater.py [-a ADDR] [-p PASSWORD] on|off
 
 Without -a the first device named "Air Heater" is used.
-UNTESTED against real hardware: verify offsets before relying on this.
+Tested against one real heater; see the Status note in heater-protocol.md for what
+is verified (requests, poll, on/off, 0x51, 0xA5/0x5D/0x5A responses) and what is not
+(0x5C config read, config write, units/voice, timer).
 """
 import argparse
 import asyncio
@@ -145,7 +147,9 @@ class Heater:
                 break
 
     async def start(self):
-        # "old" layout: notify FFF1 / write FFF2; fall back to "new".
+        # Tries notify on FFF1 first; the heater only supports notify on FFF2 (the
+        # "new" layout: notify FFF2 / write FFF1), so start_notify(FFF1) fails and the
+        # loop falls through to it.
         for notify, write in ((FFF1, FFF2), (FFF2, FFF1)):
             try:
                 await self.c.start_notify(notify, self._on_notify)
