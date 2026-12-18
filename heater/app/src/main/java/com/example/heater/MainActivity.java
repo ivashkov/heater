@@ -2,6 +2,7 @@ package com.example.heater;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -26,11 +27,9 @@ import java.util.Map;
 public class MainActivity extends Activity implements HeaterBle.Listener {
 
     private static final int REQ_PERMS = 1;
-    private static final long POLL_MS = 2000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    private HeaterBle ble;
     private TextView stateView;
     private EditText password;
     private TextView valueText;
@@ -45,8 +44,8 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
     private ChartView chartFlame, chartFan;
     /** Run-state history for the graphs (kept here so it survives re-inflation). */
     /** One hour of samples (a poll every ~2 s) with some headroom. */
-    private final TimeSeries flameSeries = new TimeSeries(2400);
-    private final TimeSeries fanSeries = new TimeSeries(2400);
+    private final TimeSeries flameSeries = HeaterService.FLAME;
+    private final TimeSeries fanSeries = HeaterService.FAN;
     /** Time window shared by both charts (minutes). */
     private int chartWindowMin = 15;
     private boolean showGraphs;
@@ -92,30 +91,21 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
     /** Control command waiting for set-data to arrive, or 0. */
     private int pendingCmd;
 
-    private final Runnable poll = new Runnable() {
-        @Override public void run() {
-            if (ble.isConnected()) {
-                if (lastSet == null) {
-                    // Need runType/setTemp/altitude before the run-state poll can be built.
-                    ble.send(HeaterProtocol.readSetData());
-                } else {
-                    // Control frame with cmd 0: the heater answers with 0x5A run state.
-                    ble.send(HeaterProtocol.poll(intOf(lastSet, "run_type", 1),
-                            intOf(lastSet, "set_temp", 0), intOf(lastSet, "altitude", 0)));
-                }
-                main.postDelayed(this, POLL_MS);
-            }
-        }
-    };
-
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(R.layout.activity_main);
         bindViews();
-        ble = new HeaterBle(this, this);
         appliedConfig = new Configuration(getResources().getConfiguration());
         restoreUi();
+        // The connection lives in HeaterService and keeps running after this activity closes.
+        HeaterService.uiListener = this;
+        if (HeaterService.isConnected()) {
+            setConnection("Connected");
+            onReady();                       // picks up the service's cached state
+        } else if (HeaterService.isRunning()) {
+            onState(HeaterService.stateText());
+        }
     }
 
     /** Changes that pick different layout resources or sizes; keyboard/uiMode changes do not. */
@@ -186,11 +176,12 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
         valueSeek = findViewById(R.id.valueSeek);
         connectBtn.setOnClickListener(v -> {
             if (connected) {
-                ble.disconnect();
+                startService(new Intent(this, HeaterService.class)
+                        .setAction(HeaterService.ACTION_STOP));
                 resetConnectionUi();
                 setConnection("Disconnected");
             } else if (hasPermissions()) {
-                ble.connect();
+                startCollecting();
             } else {
                 requestPermissions();
             }
@@ -236,10 +227,17 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
 
     @Override
     protected void onDestroy() {
-        main.removeCallbacks(poll);
+        // Leave the service (and the BLE connection) running; it keeps logging.
+        if (HeaterService.uiListener == this) HeaterService.uiListener = null;
         main.removeCallbacks(ticker);
-        ble.disconnect();
         super.onDestroy();
+    }
+
+    private void startCollecting() {
+        Intent i = new Intent(this, HeaterService.class)
+                .setAction(HeaterService.ACTION_START)
+                .putExtra(HeaterService.EXTRA_PASSWORD, parsePassword());
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
     }
 
     // ------------------------------------------------------------ actions
@@ -255,13 +253,13 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
      * set-data yet, request it and send the command when it arrives.
      */
     private void control(int cmd) {
-        if (!ble.isConnected()) {
+        if (!HeaterService.isConnected()) {
             toast("Not connected");
             return;
         }
         if (lastSet == null) {
             pendingCmd = cmd;
-            ble.send(HeaterProtocol.readSetData());
+            HeaterService.send(HeaterProtocol.readSetData());
             toast("Reading current settings first...");
             return;
         }
@@ -303,13 +301,13 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
 
     /** Sends the selected run type and value (command 0x51). Needs the altitude from set-data. */
     private void applyModeValue() {
-        if (!ble.isConnected()) {
+        if (!HeaterService.isConnected()) {
             toast("Not connected");
             return;
         }
         if (lastSet == null) {
             pendingApply = true;
-            ble.send(HeaterProtocol.readSetData());
+            HeaterService.send(HeaterProtocol.readSetData());
             toast("Reading current settings first...");
             return;
         }
@@ -320,11 +318,12 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
         int runType = isManual() ? HeaterProtocol.RUN_MANUAL : HeaterProtocol.RUN_AUTO;
         int value = isManual() ? HeaterProtocol.levelValue(manualLevel) : autoTemp;
         int alt = intOf(lastSet, "altitude", 0);
-        ble.send(HeaterProtocol.control(HeaterProtocol.CMD_SET, runType, value, alt));
+        HeaterService.send(HeaterProtocol.control(HeaterProtocol.CMD_SET, runType, value, alt));
         // Keep the poll frames consistent with what we just set.
         lastSet = new HashMap<>(lastSet);
         lastSet.put("run_type", runType);
         lastSet.put("set_temp", value);
+        HeaterService.updateLastSet(lastSet);
         String what = "Sent: " + (isManual() ? "manual level " + manualLevel + " (value " + value + ")"
                 : "automatic, target " + value + " \u00B0C");
         toast(what);
@@ -333,10 +332,7 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
     /** Fills every status widget from a 0x5A run-state frame (what the heater reports). */
     private void updateStatus(Map<String, Object> f) {
         lastRun = f;
-        long now = System.currentTimeMillis();
-        Object flame = f.get("flame_temp"), fan = f.get("fan_speed");
-        if (flame instanceof Number) flameSeries.add(now, ((Number) flame).floatValue());
-        if (fan instanceof Number) fanSeries.add(now, ((Number) fan).floatValue());
+        // The service already added this sample to the shared series (and the CSV log).
         chartFlame.invalidate();
         chartFan.invalidate();
         applyStatus(f);
@@ -417,7 +413,7 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
         int runType = intOf(lastSet, "run_type", 1);
         int temp = intOf(lastSet, "set_temp", 0);
         int alt = intOf(lastSet, "altitude", 0);
-        ble.send(HeaterProtocol.control(cmd, runType, temp, alt));
+        HeaterService.send(HeaterProtocol.control(cmd, runType, temp, alt));
         String what = cmd == HeaterProtocol.CMD_ON ? "Sent: turn on" : "Sent: turn off";
         toast(what);
     }
@@ -467,7 +463,6 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
 
     /** Back to the not-connected screen (also used for a user-requested disconnect). */
     private void resetConnectionUi() {
-        main.removeCallbacks(poll);
         main.removeCallbacks(ticker);
         connected = false;
         busy = false;
@@ -520,7 +515,7 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
     }
 
     @Override public void onReady() {
-        lastSet = null;
+        lastSet = HeaterService.lastSet();
         pendingApply = false;
         connected = true;
         busy = false;
@@ -531,12 +526,18 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
         shownRt = -1;
         clearStatus();
         lastStatusMs = 0;
+        // Attaching to a service that has been collecting: show what it already has.
+        Map<String, Object> run = HeaterService.lastRun();
+        if (run != null) {
+            lastRun = run;
+            applyStatus(run);
+            runState = intOfRaw(run, "run_state", -1);
+            lastStatusMs = HeaterService.lastRunMs();
+        }
+        if (lastSet != null) showMode(intOfRaw(lastSet, "run_type", -1), intOfRaw(lastSet, "set_temp", 0));
         updateVisibility();
         main.removeCallbacks(ticker);
         main.post(ticker);
-        ble.send(HeaterProtocol.readBoardInfo(parsePassword()));
-        main.removeCallbacks(poll);
-        main.postDelayed(poll, 1000);
     }
 
     @Override public void onFrame(Map<String, Object> f, byte[] raw) {
@@ -569,6 +570,16 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
     // ------------------------------------------------------------ permissions
 
     private String[] neededPermissions() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            // Notifications are optional (the service still runs without), but ask once.
+            return new String[]{Manifest.permission.BLUETOOTH_SCAN,
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.POST_NOTIFICATIONS};
+        }
+        return blePermissions();
+    }
+
+    private String[] blePermissions() {
         if (Build.VERSION.SDK_INT >= 31) {
             return new String[]{Manifest.permission.BLUETOOTH_SCAN,
                     Manifest.permission.BLUETOOTH_CONNECT};
@@ -577,7 +588,7 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
     }
 
     private boolean hasPermissions() {
-        for (String p : neededPermissions()) {
+        for (String p : blePermissions()) {
             if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
         }
         return true;
@@ -590,7 +601,7 @@ public class MainActivity extends Activity implements HeaterBle.Listener {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
-        if (code == REQ_PERMS && hasPermissions()) ble.connect();
+        if (code == REQ_PERMS && hasPermissions()) startCollecting();
         else setConnection("Bluetooth permission denied");
     }
 }

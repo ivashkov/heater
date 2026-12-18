@@ -11,12 +11,15 @@ import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
@@ -46,7 +49,7 @@ public class HeaterBle {
     private static final long SCAN_TIMEOUT_MS = 12000;
 
     private final Context ctx;
-    private final Listener listener;
+    private volatile Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HeaterProtocol.Reassembler reasm = new HeaterProtocol.Reassembler();
     private final Queue<byte[]> writeQueue = new ArrayDeque<>();
@@ -69,6 +72,11 @@ public class HeaterBle {
         this.listener = listener;
     }
 
+    /** Replaces the callback target (the service stays connected while the UI comes and goes). */
+    public void setListener(Listener l) {
+        listener = l;
+    }
+
     public boolean isConnected() {
         return gatt != null && writeChar != null;
     }
@@ -86,7 +94,12 @@ public class HeaterBle {
         scanner = adapter.getBluetoothLeScanner();
         scanning = true;
         listener.onState("Scanning for \"" + HeaterProtocol.DEVICE_NAME + "\"...");
-        scanner.startScan(scanCallback);
+        // A name filter is required: Android pauses unfiltered scans while the screen is off,
+        // which would stop background reconnects.
+        ScanFilter byName = new ScanFilter.Builder().setDeviceName(HeaterProtocol.DEVICE_NAME).build();
+        ScanSettings settings = new ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_BALANCED).build();
+        scanner.startScan(Collections.singletonList(byName), settings, scanCallback);
         main.postDelayed(() -> {
             if (scanning) {
                 stopScan();
